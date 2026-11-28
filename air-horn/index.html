@@ -18,7 +18,7 @@ h1{margin:0;font-size:1.6rem;font-weight:900;text-wrap:balance;text-align:center
 .hint{margin:0;color:var(--fg);opacity:.85;text-align:center;max-width:34ch;line-height:1.6;font-size:.95rem}
 .sub{margin:0;color:var(--muted);font-size:.85rem}
 
-.panel{position:relative;width:min(100%,560px);aspect-ratio:1/1;max-width:100%;max-height:62vh;border-radius:14px;
+.panel{position:relative;width:300px;height:300px;width:min(calc(100vw - 32px),560px,62vh);height:min(calc(100vw - 32px),560px,62vh);border-radius:14px;
   background:#15181b;border:2px solid #555c62;box-shadow:0 20px 50px #000a, inset 0 0 0 1px #000;
   display:grid;grid-template-rows:12% 1fr 12%;overflow:hidden;touch-action:none;direction:ltr}
 .plate{background:
@@ -37,18 +37,18 @@ h1{margin:0;font-size:1.6rem;font-weight:900;text-wrap:balance;text-align:center
 
 .btn{position:relative;border-radius:50%;cursor:pointer;-webkit-tap-highlight-color:transparent;outline:none}
 .btn:focus-visible{box-shadow:0 0 0 3px #fff}
-.tone{width:min(17vw,84px);aspect-ratio:1;background:radial-gradient(circle,#2b2f33 58%,#0b0c0d 60%,#5c6268 66%,#1a1c1e 72%)}
-.tone::after{content:"";position:absolute;inset:18%;border-radius:50%;
+.tone{width:64px;height:64px;width:min(17vw,84px);height:min(17vw,84px);background:radial-gradient(circle,#2b2f33 58%,#0b0c0d 60%,#5c6268 66%,#1a1c1e 72%)}
+.tone::after{content:"";position:absolute;top:18%;left:18%;right:18%;bottom:18%;border-radius:50%;
   background:radial-gradient(circle at 38% 30%,#ff8a8f 0 8%,var(--red-hi) 18%,var(--red) 45%,#6a0007 90%);
   box-shadow:0 3px 4px #000c;transition:transform .06s}
-.master{width:min(30vw,150px);aspect-ratio:1;background:radial-gradient(circle,#5a1430 60%,#d07c99 62%,#3a0b1e 66%,#7b7f84 70%,#2a2d30 74%)}
-.master::after{content:"";position:absolute;inset:16%;border-radius:50%;
+.master{width:110px;height:110px;width:min(30vw,150px);height:min(30vw,150px);background:radial-gradient(circle,#5a1430 60%,#d07c99 62%,#3a0b1e 66%,#7b7f84 70%,#2a2d30 74%)}
+.master::after{content:"";position:absolute;top:16%;left:16%;right:16%;bottom:16%;border-radius:50%;
   background:radial-gradient(circle at 40% 32%,#e0789c 0 6%,#b8336a 25%,var(--pink) 55%,#4b0b23 95%);box-shadow:inset 0 -6px 12px #0008}
 .btn.on::after{transform:scale(.93);filter:brightness(1.35)}
 .btn.on{filter:drop-shadow(0 0 14px #ff2a36)}
 .master.on{filter:drop-shadow(0 0 22px #ff3d86)}
 
-.load{position:absolute;inset:0;display:grid;place-items:center;background:#000b;color:var(--fg);font-size:1.1rem;font-weight:700;direction:rtl}
+.load{position:absolute;top:0;left:0;right:0;bottom:0;display:grid;place-items:center;background:#000b;color:var(--fg);font-size:1.1rem;font-weight:700;direction:rtl}
 @media (prefers-reduced-motion:reduce){.tone::after{transition:none}}
 </style>
 
@@ -127,6 +127,16 @@ panel.addEventListener("pointermove",e=>{
 });
 function up(e){ if(!ptr.has(e.pointerId)) return; const k=ptr.get(e.pointerId); ptr.delete(e.pointerId); if(k!==null) release(k); paint(); }
 ["pointerup","pointercancel","lostpointercapture"].forEach(t=>panel.addEventListener(t,up));
+if(!window.PointerEvent){ // old Android WebView: touch events, one entry per finger
+  const tid=id=>"t"+id;
+  panel.addEventListener("touchstart",async e=>{e.preventDefault(); await init();
+    for(const t of e.changedTouches){const k=btnAt(t.clientX,t.clientY); ptr.set(tid(t.identifier),k); if(k!==null) press(k);} paint();},{passive:false});
+  panel.addEventListener("touchmove",e=>{e.preventDefault();
+    for(const t of e.changedTouches){const id=tid(t.identifier); if(!ptr.has(id)) continue; const k=btnAt(t.clientX,t.clientY), old=ptr.get(id);
+      if(k===old) continue; ptr.set(id,k); if(k!==null) press(k); if(old!==null) release(old);} paint();},{passive:false});
+  const tend=e=>{for(const t of e.changedTouches) up({pointerId:tid(t.identifier)});};
+  panel.addEventListener("touchend",tend); panel.addEventListener("touchcancel",tend);
+}
 panel.addEventListener("contextmenu",e=>e.preventDefault());
 // keyboard: 1 2 3 and space
 const kmap={"1":"0","2":"1","3":"2"," ":"all"}; const kd=new Set();
