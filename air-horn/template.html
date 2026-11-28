@@ -71,9 +71,8 @@ h1{margin:0;font-size:1.6rem;font-weight:900;text-wrap:balance;text-align:center
 <p class="sub">ارفع إصبعك لإيقاف الصوت</p>
 
 <script>
-const S1="data:audio/wav;base64,__T1__", S2="data:audio/wav;base64,__T2__";
-// tone k -> [sample, playbackRate]  (≈322 / 362 / 405 Hz, extracted from the original recording)
-const MAP=[[0,1],[1,1],[1,405/362]];
+const SRC=["data:audio/wav;base64,__T405__","data:audio/wav;base64,__T362__","data:audio/wav;base64,__T322__"];
+// button k (top→bottom) -> its own clip from the original recording: 405 / 362 / 322 Hz
 let ctx,bufs=null,master;
 async function init(){
   if(ctx){ if(ctx.state!=="running") ctx.resume(); return; }
@@ -81,26 +80,24 @@ async function init(){
   master=ctx.createDynamicsCompressor(); master.connect(ctx.destination);
   const dec=async u=>{const ab=Uint8Array.from(atob(u.split(",")[1]),c=>c.charCodeAt(0)).buffer;
     return await new Promise((ok,no)=>ctx.decodeAudioData(ab,ok,no));};
-  bufs=await Promise.all([dec(S1),dec(S2)]);
+  bufs=await Promise.all(SRC.map(dec));
 }
 const voices={}, refs={0:0,1:0,2:0};
 function startTone(k){
   if(!bufs) return;
   refs[k]++; if(refs[k]>1) return;
-  const [bi,rate]=MAP[k], t=ctx.currentTime;
-  const src=ctx.createBufferSource(); src.buffer=bufs[bi]; src.loop=true;
-  src.playbackRate.setValueAtTime(rate*0.93,t); src.playbackRate.exponentialRampToValueAtTime(rate,t+0.09);
-  const g=ctx.createGain(); g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(0.55,t+0.035);
-  src.connect(g).connect(master); src.start(t, Math.random()*0.3);
-  voices[k]={src,g,rate};
+  const t=ctx.currentTime;
+  const src=ctx.createBufferSource(); src.buffer=bufs[k]; src.loop=true;
+  const g=ctx.createGain(); g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(0.6,t+0.02);
+  src.connect(g).connect(master); src.start(t);
+  voices[k]={src,g};
 }
 function stopTone(k){
   if(refs[k]<=0) return; refs[k]--; if(refs[k]>0) return;
   const v=voices[k]; if(!v) return; delete voices[k];
   const t=ctx.currentTime;
-  v.g.gain.cancelScheduledValues(t); v.g.gain.setValueAtTime(v.g.gain.value,t); v.g.gain.exponentialRampToValueAtTime(0.0001,t+0.14);
-  v.src.playbackRate.setValueAtTime(v.rate,t); v.src.playbackRate.linearRampToValueAtTime(v.rate*0.96,t+0.14);
-  v.src.stop(t+0.16);
+  v.g.gain.cancelScheduledValues(t); v.g.gain.setValueAtTime(v.g.gain.value,t); v.g.gain.exponentialRampToValueAtTime(0.0001,t+0.06);
+  v.src.stop(t+0.08);
 }
 const keysOf=k=>k==="all"?[0,1,2]:[+k];
 const els=[...document.querySelectorAll(".btn")];
