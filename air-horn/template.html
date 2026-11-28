@@ -12,13 +12,13 @@
 html,body{height:100%}
 body{background:radial-gradient(120% 70% at 50% 0%,var(--bg2),var(--bg) 70%);color:var(--fg);font-family:var(--f);
   padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
-  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
   -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overflow:hidden;direction:rtl}
 h1{margin:0;font-size:1.6rem;font-weight:900;text-wrap:balance;text-align:center}
 .hint{margin:0;color:var(--fg);opacity:.85;text-align:center;max-width:34ch;line-height:1.6;font-size:.95rem}
 .sub{margin:0;color:var(--muted);font-size:.85rem}
 
-.panel{position:relative;width:300px;height:300px;width:min(calc(100vw - 32px),560px,62vh);height:min(calc(100vw - 32px),560px,62vh);border-radius:14px;
+.panel{position:relative;width:300px;height:300px;width:min(calc(100vw - 32px),560px,50vh);height:min(calc(100vw - 32px),560px,50vh);border-radius:14px;
   background:#15181b;border:2px solid #555c62;box-shadow:0 20px 50px #000a, inset 0 0 0 1px #000;
   display:grid;grid-template-rows:12% 1fr 12%;overflow:hidden;touch-action:none;direction:ltr}
 .plate{background:
@@ -49,6 +49,16 @@ h1{margin:0;font-size:1.6rem;font-weight:900;text-wrap:balance;text-align:center
 .master.on{filter:drop-shadow(0 0 22px #ff3d86)}
 
 .load{position:absolute;top:0;left:0;right:0;bottom:0;display:grid;place-items:center;background:#000b;color:var(--fg);font-size:1.1rem;font-weight:700;direction:rtl}
+.song{width:min(100%,560px);display:flex;flex-direction:column;gap:8px;background:#ffffff0a;border:1px solid #ffffff1a;border-radius:12px;padding:10px 12px}
+.song h2{margin:0;font-size:1rem;font-weight:700}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.sbtn{flex:1 1 auto;font:inherit;font-weight:700;font-size:.9rem;color:var(--fg);background:linear-gradient(#4a5057,#2c3136);border:1px solid #6b7279;border-radius:10px;padding:8px 12px;cursor:pointer;min-height:42px}
+.sbtn:focus-visible{outline:2px solid #fff}
+.sbtn.stop{background:linear-gradient(#b0141e,#6a0007);border-color:#ff4a52}
+.sbtn[disabled]{opacity:.45}
+#status{margin:0;color:var(--muted);font-size:.82rem;min-height:1.3em}
+.bar{height:4px;background:#ffffff14;border-radius:2px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--red-hi)}
 @media (prefers-reduced-motion:reduce){.tone::after{transition:none}}
 </style>
 
@@ -69,6 +79,18 @@ h1{margin:0;font-size:1.6rem;font-weight:900;text-wrap:balance;text-align:center
   <div class="plate bot"></div>
 </div>
 <p class="sub">ارفع إصبعك لإيقاف الصوت</p>
+
+<section class="song" aria-label="عزف أغنية">
+  <h2>عزف أغنية بالبوري</h2>
+  <div class="row">
+    <button class="sbtn" id="demo" type="button">▶ لا كوكاراتشا</button>
+    <label class="sbtn" for="file" id="pick" style="text-align:center">🎵 اختر أغنية من جهازك</label>
+    <input id="file" type="file" accept="audio/*" hidden>
+    <button class="sbtn stop" id="stopSong" type="button" hidden>■ إيقاف</button>
+  </div>
+  <div class="bar"><i id="prog"></i></div>
+  <p id="status">التطبيق بيطلّع لحن الأغنية ويعزفه بصوت البوري.</p>
+</section>
 
 <script>
 const SRC=["data:audio/wav;base64,__T405__","data:audio/wav;base64,__T362__","data:audio/wav;base64,__T322__"];
@@ -140,4 +162,111 @@ const kmap={"1":"0","2":"1","3":"2"," ":"all"}; const kd=new Set();
 addEventListener("keydown",async e=>{const k=kmap[e.key]; if(k===undefined||kd.has(e.key))return; e.preventDefault(); kd.add(e.key); await init(); press(k); paint();});
 addEventListener("keyup",e=>{const k=kmap[e.key]; if(k===undefined||!kd.has(e.key))return; kd.delete(e.key); release(k); paint();});
 document.addEventListener("visibilitychange",()=>{ if(document.hidden){ for(const [id,k] of ptr){ if(k!==null) release(k);} ptr.clear(); paint(); }});
+
+/* ---------- عزف أغنية: melody extraction + horn playback ---------- */
+const BASE=[405,362,322];
+const $=id=>document.getElementById(id);
+let song=null; // {nodes:[], timer, start, dur}
+function setStatus(s){ $("status").textContent=s; }
+function stopSong(){
+  if(!song) return;
+  song.nodes.forEach(n=>{try{n.stop()}catch(e){}}); clearInterval(song.timer); song=null;
+  els.forEach(e=>e.classList.remove("on")); $("prog").style.width="0";
+  $("stopSong").hidden=true; $("demo").disabled=false; $("pick").style.pointerEvents="";
+}
+// notes: [{t,d,f}] seconds / Hz
+function playNotes(notes,label){
+  stopSong();
+  const t0=ctx.currentTime+0.12, nodes=[];
+  for(const n of notes){
+    let bi=0,best=1e9; BASE.forEach((b,i)=>{const r=Math.abs(Math.log(n.f/b)); if(r<best){best=r;bi=i;}});
+    const src=ctx.createBufferSource(); src.buffer=bufs[bi]; src.loop=true; src.playbackRate.value=n.f/BASE[bi];
+    const g=ctx.createGain(), a=t0+n.t, e=a+Math.max(0.06,n.d);
+    g.gain.setValueAtTime(0.0001,a); g.gain.exponentialRampToValueAtTime(0.6,a+0.02);
+    g.gain.setValueAtTime(0.6,e-0.03); g.gain.exponentialRampToValueAtTime(0.0001,e);
+    src.connect(g).connect(master); src.start(a); src.stop(e+0.02); nodes.push(src); n.bi=bi;
+  }
+  const dur=notes.length?notes[notes.length-1].t+notes[notes.length-1].d:0;
+  song={nodes,start:t0,dur,timer:setInterval(()=>{
+    const now=ctx.currentTime-t0;
+    if(now>dur+0.1){ stopSong(); setStatus("خلص العزف ✔ "+label); return; }
+    const cur=notes.find(n=>now>=n.t&&now<n.t+n.d);
+    els.forEach(e=>{const k=e.dataset.k; e.classList.toggle("on", cur? (k===String(cur.bi)||k==="all") : false);});
+    $("prog").style.width=Math.min(100,now/dur*100)+"%";
+  },40)};
+  $("stopSong").hidden=false; $("demo").disabled=true; $("pick").style.pointerEvents="none";
+  setStatus("بيعزف: "+label);
+}
+// La Cucaracha (traditional) — semitones from C, beats (1 = eighth)
+const CUCA=[[-5,1],[-5,1],[-5,1],[0,3],[4,2],[null,1],[-5,1],[-5,1],[-5,1],[0,3],[4,2],[null,2],
+  [0,2],[0,1],[-1,1],[-1,1],[-3,1],[-3,1],[-5,4],[null,1],
+  [-5,1],[-5,1],[-5,1],[-1,3],[2,2],[null,1],[-5,1],[-5,1],[-5,1],[-1,3],[2,2],[null,2],
+  [7,2],[9,1],[7,1],[5,1],[4,1],[2,1],[0,4]];
+function cucaNotes(){ const C=349, beat=0.15; let t=0; const out=[];
+  for(const [s,b] of CUCA){ if(s!==null) out.push({t,d:b*beat*0.92,f:C*Math.pow(2,s/12)}); t+=b*beat; } return out; }
+$("demo").addEventListener("click",async()=>{ await init(); playNotes(cucaNotes(),"لا كوكاراتشا"); });
+$("stopSong").addEventListener("click",()=>{ stopSong(); setStatus("وقف."); });
+
+// YIN pitch tracker on a mono low-rate signal
+function yin(x,sr,onProg){
+  const W=1024, hop=256, tmin=Math.floor(sr/900), tmax=Math.ceil(sr/90), d=new Float32Array(tmax+1), out=[], en=[];
+  return new Promise(res=>{ let i=0;
+    (function chunk(){
+      const end=Math.min(x.length-W-tmax, i+hop*200);
+      for(;i<end;i+=hop){
+        let e=0; for(let j=0;j<W;j++) e+=x[i+j]*x[i+j]; let eh=0; for(let j=W-hop;j<W;j++) eh+=x[i+j]*x[i+j]; en.push(eh/hop);
+        if(e/W<2e-4){ out.push(0); continue; }
+        for(let tau=tmin;tau<=tmax;tau++){ let s=0; for(let j=0;j<W;j++){const v=x[i+j]-x[i+j+tau]; s+=v*v;} d[tau]=s; }
+        let run=0, best=-1;
+        for(let tau=1;tau<=tmax;tau++){ if(tau<tmin){continue;} run+=d[tau]; const c=d[tau]*(tau-tmin+1)/(run||1); d[tau]=c; }
+        for(let tau=tmin+1;tau<tmax;tau++){ if(d[tau]<0.18 && d[tau]<=d[tau+1]){ best=tau; break; } }
+        if(best<0){ out.push(0); continue; }
+        const a=d[best-1],b=d[best],c=d[best+1], sh=(a-c)/(2*(a-2*b+c)||1);
+        out.push(sr/(best+(isFinite(sh)?sh:0)));
+      }
+      onProg(i/(x.length-W-tmax));
+      if(i<x.length-W-tmax) setTimeout(chunk,0); else res({f:out,en,hop:hop/sr});
+    })();
+  });
+}
+// pitch track -> notes (semitone quantized, smoothed, short blips dropped), moved into the horn range
+function toNotes({f,en,hop}){
+  const onset=i=>{ const lo=Math.min(en[i-1]||0,en[i-2]||0,en[i-3]||0); return i>3 && en[i]>2.2*lo+1e-6; };
+  const m=f.map(v=>v>0?Math.round(12*Math.log2(v/440)):null);
+  const sm=m.map((v,i)=>{ const w=m.slice(Math.max(0,i-2),i+3).filter(x=>x!==null); if(v===null||w.length<3) return null;
+    w.sort((a,b)=>a-b); return w[w.length>>1]; });
+  const notes=[]; let cur=null;
+  sm.forEach((s,i)=>{
+    if(cur && s===cur.s && i-cur.end<=2 && !(onset(i) && i-cur.start>2)){ cur.end=i; return; }
+    if(cur){ notes.push(cur); cur=null; }
+    if(s!==null) cur={s,start:i,end:i};
+  });
+  if(cur) notes.push(cur);
+  const keep=notes.filter(n=>(n.end-n.start+1)*hop>=0.09);
+  if(!keep.length) return [];
+  const med=keep.map(n=>n.s).sort((a,b)=>a-b)[keep.length>>1];
+  const target=Math.round(12*Math.log2(362/440)), shift=12*Math.round((target-med)/12);
+  return keep.map(n=>{ let s=n.s+shift; while(s<target-9) s+=12; while(s>target+9) s-=12;
+    return {t:n.start*hop,d:(n.end-n.start+1)*hop,f:440*Math.pow(2,s/12)}; });
+}
+$("file").addEventListener("change",async e=>{
+  const file=e.target.files[0]; e.target.value=""; if(!file) return;
+  await init(); stopSong();
+  try{
+    setStatus("بيقرأ الملف…");
+    const raw=await new Promise((ok,no)=>{ const r=new FileReader(); r.onload=()=>ok(r.result); r.onerror=no; r.readAsArrayBuffer(file); });
+    const buf=await new Promise((ok,no)=>ctx.decodeAudioData(raw,ok,no));
+    const MAXS=90, len=Math.min(buf.duration,MAXS), SR=11025;
+    const off=new OfflineAudioContext(1,Math.ceil(len*SR),SR), s=off.createBufferSource(); s.buffer=buf;
+    const hp=off.createBiquadFilter(); hp.type="highpass"; hp.frequency.value=120;
+    const lp=off.createBiquadFilter(); lp.type="lowpass"; lp.frequency.value=1400;
+    s.connect(hp).connect(lp).connect(off.destination); s.start(0,0,len);
+    const mono=(await off.startRendering()).getChannelData(0);
+    setStatus("بيطلّع اللحن… 0%");
+    const tr=await yin(mono,SR,p=>{ setStatus("بيطلّع اللحن… "+Math.round(p*100)+"%"); $("prog").style.width=(p*100)+"%"; });
+    const notes=toNotes(tr);
+    if(notes.length<4){ setStatus("ما قدر يطلّع لحن واضح من الملف دا. جرّب مقطع فيهو صوت واحد واضح."); $("prog").style.width="0"; return; }
+    playNotes(notes,file.name+(buf.duration>MAXS?" (أول دقيقة ونص)":""));
+  }catch(err){ setStatus("الملف دا ما اتقرأ. جرّب ملف MP3 أو WAV."); $("prog").style.width="0"; }
+});
 </script>
